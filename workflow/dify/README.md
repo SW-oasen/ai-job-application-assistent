@@ -122,7 +122,12 @@ JSON-Wert aktiviert. Der API-Schlüssel einer veröffentlichten Dify-App wählt
 die auszuführende App aus:
 
 ```env
-REVIEW_WORKFLOWS={"job_extraction":{"api_key":"<secret>","workflow_version":"v1","prompt_version":"v1"},"job_matching":{"api_key":"<secret>","workflow_version":"v1","prompt_version":"v1"}}
+DIFY_JOB_EXTRACTION_REVIEW_API_KEY=<secret>
+DIFY_JOB_EXTRACTION_REVIEW_WORKFLOW_VERSION=v2
+DIFY_JOB_EXTRACTION_REVIEW_PROMPT_VERSION=v2
+DIFY_JOB_MATCHING_REVIEW_API_KEY=<secret>
+DIFY_JOB_MATCHING_REVIEW_WORKFLOW_VERSION=v1
+DIFY_JOB_MATCHING_REVIEW_PROMPT_VERSION=v1
 ```
 
 Ohne einen vollständigen Eintrag mit API-Schlüssel bleibt der jeweilige

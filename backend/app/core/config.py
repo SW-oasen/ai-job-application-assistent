@@ -48,7 +48,24 @@ class Settings(BaseSettings):
     dify_job_extraction_workflow_api_key: SecretStr | None = None
     dify_job_extraction_workflow_timeout_seconds: int = 180
     job_extraction_max_characters: int = 30_000
-    review_workflows: dict[str, ReviewWorkflowSettings] = Field(default_factory=dict)
+    dify_job_extraction_review_api_key: SecretStr | None = None
+    dify_job_extraction_review_timeout_seconds: int = 120
+    dify_job_extraction_reviewer_model: str | None = Field(default=None, max_length=500)
+    dify_job_extraction_review_workflow_version: str | None = Field(
+        default=None, max_length=100
+    )
+    dify_job_extraction_review_prompt_version: str | None = Field(
+        default=None, max_length=100
+    )
+    dify_job_matching_review_api_key: SecretStr | None = None
+    dify_job_matching_review_timeout_seconds: int = 120
+    dify_job_matching_reviewer_model: str | None = Field(default=None, max_length=500)
+    dify_job_matching_review_workflow_version: str | None = Field(
+        default=None, max_length=100
+    )
+    dify_job_matching_review_prompt_version: str | None = Field(
+        default=None, max_length=100
+    )
     mineru_base_url: AnyHttpUrl = "http://mineru-api:8000"
     mineru_timeout_seconds: int = 300
     mineru_backend: Literal["pipeline", "hybrid-engine"] = "pipeline"

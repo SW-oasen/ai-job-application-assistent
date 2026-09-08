@@ -13,6 +13,22 @@ class ReviewedJobExtraction:
     requires_manual_review: bool
 
 
+def is_complete_job_extraction_correction(value: object) -> bool:
+    """Return whether a reviewer correction can safely replace an extraction."""
+    if not isinstance(value, dict):
+        return False
+    metadata = value.get("metadata")
+    return (
+        isinstance(metadata, dict)
+        and all(
+            isinstance(key, str) and (isinstance(item, str) or item is None)
+            for key, item in metadata.items()
+        )
+        and _is_list_of_activities(value.get("activities"))
+        and _is_list_of_requirements(value.get("requirements"))
+    )
+
+
 def apply_job_extraction_review(
     *,
     metadata: dict[str, str | None],

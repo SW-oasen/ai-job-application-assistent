@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from typing import Any
 
 import httpx
-from pydantic import ValidationError
 from fastapi.encoders import jsonable_encoder
+from pydantic import ValidationError
 
 from app.core.config import ReviewWorkflowSettings, get_settings
 from app.core.errors import ApplicationError
@@ -59,7 +59,22 @@ class ReviewService:
         base_url: object | None = None,
     ) -> None:
         settings = get_settings()
-        self._workflows = dict(workflows) if workflows is not None else settings.review_workflows
+        self._workflows = dict(workflows) if workflows is not None else {
+            "job_extraction": ReviewWorkflowSettings(
+                api_key=settings.dify_job_extraction_review_api_key,
+                timeout_seconds=settings.dify_job_extraction_review_timeout_seconds,
+                reviewer_model=settings.dify_job_extraction_reviewer_model,
+                workflow_version=settings.dify_job_extraction_review_workflow_version,
+                prompt_version=settings.dify_job_extraction_review_prompt_version,
+            ),
+            "job_matching": ReviewWorkflowSettings(
+                api_key=settings.dify_job_matching_review_api_key,
+                timeout_seconds=settings.dify_job_matching_review_timeout_seconds,
+                reviewer_model=settings.dify_job_matching_reviewer_model,
+                workflow_version=settings.dify_job_matching_review_workflow_version,
+                prompt_version=settings.dify_job_matching_review_prompt_version,
+            ),
+        }
         self._base_url = base_url if base_url is not None else settings.dify_base_url
 
     async def review(
@@ -198,7 +213,9 @@ class ReviewService:
                 "reviewer_model": result.reviewer_model or workflow.reviewer_model,
                 "workflow_version": result.workflow_version or workflow.workflow_version,
                 "prompt_version": result.prompt_version or workflow.prompt_version,
-                "duration_ms": result.duration_ms if result.duration_ms is not None else duration_ms,
+                "duration_ms": (
+                    result.duration_ms if result.duration_ms is not None else duration_ms
+                ),
                 "attempt": attempt,
             }
         )

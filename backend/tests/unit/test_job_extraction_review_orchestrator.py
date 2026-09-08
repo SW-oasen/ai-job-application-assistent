@@ -63,6 +63,77 @@ async def test_retry_runs_extractor_once_with_review_feedback() -> None:
 
 
 @pytest.mark.asyncio
+async def test_incomplete_correction_runs_extractor_once() -> None:
+    service = FakeReviewService(
+        [
+            ReviewResult(
+                review_type="job_extraction",
+                status="corrected",
+                decision="correct",
+                issues=[{
+                    "field": "requirements",
+                    "issue_type": "missing_value",
+                    "severity": "high",
+                    "message": "Extract the missing Docker requirement.",
+                }],
+                corrected_result={"metadata": {"title": "Data Engineer"}},
+            ),
+            ReviewResult(
+                review_type="job_extraction",
+                status="accepted",
+                decision="accept",
+            ),
+        ]
+    )
+    received_instructions: list[list[str]] = []
+
+    async def retry_extractor(instructions: list[str]) -> JobExtractionCandidate:
+        received_instructions.append(instructions)
+        return _candidate("Docker")
+
+    outcome = await review_job_extraction_with_retry(
+        content="Stellenanzeige",
+        candidate=_candidate(),
+        review_service=service,
+        retry_extractor=retry_extractor,
+    )
+
+    assert len(outcome.review_results) == 2
+    assert outcome.review_results[0].decision == "retry"
+    assert "Extract the missing Docker requirement." in received_instructions[0]
+    assert outcome.extraction.requirements == [{"requirement": "Docker"}]
+
+
+@pytest.mark.asyncio
+async def test_accept_with_changed_complete_result_is_applied_as_correction() -> None:
+    service = FakeReviewService(
+        [
+            ReviewResult(
+                review_type="job_extraction",
+                status="accepted",
+                decision="accept",
+                corrected_result={
+                    "metadata": {"title": "Data Engineer", "company": "Example GmbH"},
+                    "activities": [{"activity": "Datenpipelines entwickeln"}],
+                    "requirements": [{"requirement": "Docker"}],
+                },
+            )
+        ]
+    )
+
+    outcome = await review_job_extraction_with_retry(
+        content="Stellenanzeige",
+        candidate=_candidate(),
+        review_service=service,
+    )
+
+    assert outcome.review_results[0].decision == "correct"
+    assert outcome.review_results[0].status == "corrected"
+    assert outcome.review_results[0].issues[0].field == "review_decision"
+    assert outcome.extraction.requirements == [{"requirement": "Docker"}, {"requirement": "Python"}]
+
+
+@pytest.mark.asyncio
 async def test_second_retry_requires_manual_review() -> None:
     service = FakeReviewService(
         [

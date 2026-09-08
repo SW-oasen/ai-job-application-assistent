@@ -4,7 +4,7 @@ app:
   icon_background: '#E0F2FE'
   icon_type: emoji
   mode: workflow
-  name: job extraction review v1
+  name: job extraction review v2
   use_icon_as_answer_icon: false
 dependencies: []
 kind: app
@@ -87,6 +87,12 @@ workflow:
         - id: user
           role: user
           text: |
+            Decision consistency rule: use decision=accept only when corrected_result is
+            identical to the supplied extraction and issues is empty. If corrected_result
+            changes any metadata, activity, or requirement, use decision=correct, status=corrected,
+            and include an issue that explains the change. Never return a changed corrected_result
+            with decision=accept.
+
             Versuch: {{#start.attempt#}}
             Vorherige Retry-Anweisungen: {{#start.retry_instructions_json#}}
             Quelle: {{#start.source_data_json#}}
@@ -102,7 +108,14 @@ workflow:
               overall_confidence: {maximum: 1, minimum: 0, type: number}
               issues: {items: {$ref: '#/$defs/issue'}, type: array}
               field_confidence: {additionalProperties: {maximum: 1, minimum: 0, type: number}, type: object}
-              corrected_result: {additionalProperties: true, type: object}
+              corrected_result:
+                additionalProperties: false
+                properties:
+                  metadata: {additionalProperties: {type: [string, 'null']}, type: object}
+                  activities: {items: {type: object}, type: array}
+                  requirements: {items: {type: object}, type: array}
+                required: [metadata, activities, requirements]
+                type: object
               retry_instructions: {items: {type: string}, type: array}
             required: [review_type, status, decision, overall_confidence, issues, field_confidence, corrected_result, retry_instructions]
             type: object

@@ -3,10 +3,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.errors import ApplicationError
-from app.schemas.review import ReviewResult
+from app.schemas.review import ReviewIssue, ReviewResult
 from app.services.job_extraction_review_decision_service import (
     ReviewedJobExtraction,
     apply_job_extraction_review,
+    is_complete_job_extraction_correction,
 )
 from app.services.job_extraction_review_service import review_job_extraction
 from app.services.review_service import ReviewService
@@ -38,10 +39,13 @@ async def review_job_extraction_with_retry(
 ) -> JobExtractionReviewOutcome:
     if max_retries not in {0, 1}:
         raise ValueError("max_retries must be 0 or 1.")
-    initial_review = await _review_candidate(
-        content=content,
-        candidate=candidate,
-        review_service=review_service,
+    initial_review = _normalize_review_decision(
+        await _review_candidate(
+            content=content,
+            candidate=candidate,
+            review_service=review_service,
+        ),
+        candidate,
     )
     if initial_review.decision != "retry":
         return JobExtractionReviewOutcome(
@@ -75,12 +79,15 @@ async def review_job_extraction_with_retry(
             extraction=_apply(candidate, manual_review),
             review_results=(initial_review, manual_review),
         )
-    retried_review = await _review_candidate(
-        content=content,
-        candidate=retried_candidate,
-        review_service=review_service,
-        attempt=2,
-        retry_instructions=initial_review.retry_instructions,
+    retried_review = _normalize_review_decision(
+        await _review_candidate(
+            content=content,
+            candidate=retried_candidate,
+            review_service=review_service,
+            attempt=2,
+            retry_instructions=initial_review.retry_instructions,
+        ),
+        retried_candidate,
     )
     if retried_review.decision == "retry":
         retried_review = _manual_review_result(
@@ -127,6 +134,77 @@ def _manual_review_result(review_result: ReviewResult, technical_error: str) -> 
             "status": "manual_review_required",
             "decision": "manual_review",
             "technical_error": technical_error,
+        }
+    )
+
+
+def _normalize_review_decision(
+    review_result: ReviewResult, candidate: JobExtractionCandidate
+) -> ReviewResult:
+    """Make the review decision consistent with its executable result."""
+    review_result = _promote_accept_with_correction(review_result, candidate)
+    return _retry_if_correction_is_not_applicable(review_result)
+
+
+def _promote_accept_with_correction(
+    review_result: ReviewResult, candidate: JobExtractionCandidate
+) -> ReviewResult:
+    """Apply a complete correction even if the reviewer labels it ``accept``.
+
+    Some review models return a corrected extraction while selecting ``accept``.
+    The decision has precedence in the normal path, so without this guard a
+    source-backed correction such as a company name is silently discarded.
+    """
+    corrected = review_result.corrected_result
+    candidate_result = {
+        "metadata": candidate.metadata,
+        "activities": candidate.activities,
+        "requirements": candidate.requirements,
+    }
+    if (
+        review_result.decision != "accept"
+        or not is_complete_job_extraction_correction(corrected)
+        or corrected == candidate_result
+    ):
+        return review_result
+    issues = list(review_result.issues)
+    issues.append(
+        ReviewIssue(
+            field="review_decision",
+            issue_type="schema_error",
+            severity="medium",
+            message=(
+                "The reviewer returned a changed corrected_result with decision=accept; "
+                "the backend applied it as a correction."
+            ),
+        )
+    )
+    return review_result.model_copy(
+        update={"status": "corrected", "decision": "correct", "issues": issues}
+    )
+
+
+def _retry_if_correction_is_not_applicable(review_result: ReviewResult) -> ReviewResult:
+    """Convert an unusable correction into an actionable extraction retry."""
+    if (
+        review_result.decision != "correct"
+        or is_complete_job_extraction_correction(review_result.corrected_result)
+    ):
+        return review_result
+    instructions = list(review_result.retry_instructions)
+    instructions.append(
+        "Re-extract metadata, activities, and requirements completely. The prior "
+        "review correction could not be applied; fix every documented issue."
+    )
+    instructions.extend(
+        issue.message for issue in review_result.issues if issue.message not in instructions
+    )
+    return review_result.model_copy(
+        update={
+            "status": "retry_requested",
+            "decision": "retry",
+            "retry_instructions": instructions,
+            "technical_error": "The reviewer correction was incomplete or invalid.",
         }
     )
 

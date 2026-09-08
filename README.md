@@ -138,6 +138,10 @@ Dokumente gehören nicht in das Repository.
    ```powershell
    docker compose up -d --build
    ```
+   oder
+   ```powershell
+   docker compose up -d --force-recreate application-assistant-backend
+   ```
 
 4. Zustand prüfen:
 
