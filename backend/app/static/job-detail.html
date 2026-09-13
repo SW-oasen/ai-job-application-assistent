@@ -83,8 +83,14 @@
       <summary>Bewerbungsverlauf</summary>
       <div class="section-body">
         <div class="application-overview" id="applicationOverview"></div>
+        <form id="reminderForm" class="form-grid application-form-grid hidden">
+          <label>Erinnerung am<input id="reminderAt" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59"></label>
+          <label>Erinnerung<input id="reminderText" maxlength="2000" placeholder="z. B. zum Gespräch nachfassen"></label>
+          <p class="full"><button class="button secondary" id="saveReminder" type="submit">Erinnerung speichern</button> <button class="button secondary" id="completeReminder" type="button">Als erledigt markieren</button></p>
+        </form>
         <div class="timeline" id="timeline"></div>
         <button type="button" class="button secondary" id="newApplicationEvent">Neuen Verlaufseintrag anlegen</button>
+        <button type="button" class="button secondary" id="toggleReminder">Erinnerung setzen</button>
         <div class="event-create-host" id="applicationCreateHost"></div>
         <div class="inline-editor" id="applicationEditor" hidden>
           <form id="applicationForm">
@@ -132,9 +138,9 @@
               <option value="certificate">Zeugnis</option>
               <option value="other">Sonstige Anlage</option>
             </select></label>
-            <label>PDF-Datei<input id="documentFile" type="file" accept="application/pdf,.pdf" required></label>
+            <label>Datei (PDF, TXT oder Markdown)<input id="documentFile" type="file" accept="application/pdf,text/plain,text/markdown,.pdf,.txt,.md" required></label>
           </div>
-          <p><button class="button strong" id="uploadDocument" type="submit">PDF hochladen</button> <button class="button secondary" id="cancelDocumentUpload" type="button">Abbrechen</button></p>
+          <p><button class="button strong" id="uploadDocument" type="submit">Datei hochladen</button> <button class="button secondary" id="cancelDocumentUpload" type="button">Abbrechen</button></p>
         </form>
       </div>
     </details>
@@ -192,6 +198,7 @@
       return data;
     }
     function localNow(){const date=new Date(),offset=date.getTimezoneOffset()*60000;return new Date(date-offset).toISOString().slice(0,16)}
+    function toLocalInput(value){const date=new Date(value),offset=date.getTimezoneOffset()*60000;return new Date(date-offset).toISOString().slice(0,16)}
     function localDateTime(value){if(!value)return localNow();const date=new Date(value),offset=date.getTimezoneOffset()*60000;return new Date(date-offset).toISOString().slice(0,16)}
     function metadataState(){return JSON.stringify(["metadataTitle","metadataCompany","metadataLocation","metadataWorkModel","metadataEmploymentType","metadataContractTerm","metadataSourcePortal","metadataLanguage","metadataPublishedAt","metadataDeadline"].map(id=>document.getElementById(id).value))}
     function syncMetadataInitial(){document.getElementById("metadataSection").dataset.initial=metadataState()}
@@ -244,6 +251,7 @@
       document.querySelectorAll(".event[data-event-id]").forEach(item=>item.classList.remove("active"));
       resetEventEditor();
     }
+    function hideReminderEditor(){document.getElementById("reminderForm").classList.add("hidden")}
     function showApplicationEditor(host,event=null){
       const editor=document.getElementById("applicationEditor");
       host.append(editor);editor.hidden=false;
@@ -471,8 +479,14 @@
       }
       const data=await request(`/applications/by-job/${encodeURIComponent(jobId)}?profile_id=${encodeURIComponent(profileId)}`);
       currentApplication=data.application;
+      const reminderForm=document.getElementById("reminderForm");
+      reminderForm.classList.add("hidden");
+      document.getElementById("toggleReminder").classList.toggle("hidden",!currentApplication);
+      document.getElementById("reminderAt").value=currentApplication?.next_action_at?toLocalInput(currentApplication.next_action_at):"";
+      document.getElementById("reminderText").value=currentApplication?.next_action||"";
+      document.getElementById("completeReminder").disabled=!currentApplication?.next_action_at&&!currentApplication?.next_action;
       document.getElementById("applicationOverview").innerHTML=currentApplication
-        ? `<span><strong>Status:</strong> ${esc(statusLabels[currentApplication.status]||currentApplication.status)}</span>${currentApplication.applied_at?`<span><strong>Beworben am:</strong> ${esc(formatDate(currentApplication.applied_at))}</span>`:""}`
+        ? `<span><strong>Status:</strong> ${esc(statusLabels[currentApplication.status]||currentApplication.status)}</span>${currentApplication.applied_at?`<span><strong>Beworben am:</strong> ${esc(formatDate(currentApplication.applied_at))}</span>`:""}${currentApplication.next_action&&currentApplication.next_action_at?`<span><strong>Erinnerung:</strong> ${esc(currentApplication.next_action)} · ${esc(formatDate(currentApplication.next_action_at))}</span>`:""}`
         : "<span>Noch kein Bewerbungsstatus gespeichert.</span>";
       document.getElementById("summaryStatus").textContent=currentJob?.archived_at
         ? "Archiv"
@@ -669,7 +683,7 @@
     };
     document.getElementById("channel").onchange=syncPortalName;
     document.getElementById("eventType").onchange=syncEventType;
-    document.getElementById("newApplicationEvent").onclick=()=>{if(!hideApplicationEditor())return;showApplicationEditor(document.getElementById("applicationCreateHost"))};
+    document.getElementById("newApplicationEvent").onclick=()=>{hideReminderEditor();const editor=document.getElementById("applicationEditor");if(!editor.hidden){hideApplicationEditor();return}if(!hideApplicationEditor())return;showApplicationEditor(document.getElementById("applicationCreateHost"))};
     document.getElementById("metadataForm").onsubmit=async event=>{
       event.preventDefault();
       const value=id=>document.getElementById(id).value.trim()||null;
@@ -756,6 +770,33 @@
       document.getElementById("documentForm").classList.add("hidden");
     };
     document.getElementById("cancelEdit").onclick=hideApplicationEditor;
+    document.getElementById("reminderForm").onsubmit=async event=>{
+      event.preventDefault();
+      if(!currentApplication)return;
+      const dueAt=document.getElementById("reminderAt").value;
+      const reminder=document.getElementById("reminderText").value.trim();
+      if((dueAt&&!reminder)||(!dueAt&&reminder)){
+        alert("Bitte Datum und Text für die Erinnerung angeben.");
+        return;
+      }
+      try{
+        await request(`/applications/${encodeURIComponent(currentApplication.id)}`,{method:"PATCH",body:JSON.stringify({next_action:reminder||null,next_action_at:dueAt?new Date(dueAt).toISOString():null})});
+        hideReminderEditor();
+        await loadApplication();
+      }catch(error){alert(error.message)}
+    };
+    document.getElementById("completeReminder").onclick=async()=>{
+      if(!currentApplication)return;
+      try{
+        await request(`/applications/${encodeURIComponent(currentApplication.id)}`,{method:"PATCH",body:JSON.stringify({next_action:null,next_action_at:null})});
+        hideReminderEditor();
+        await loadApplication();
+      }catch(error){alert(error.message)}
+    };
+    document.getElementById("toggleReminder").onclick=()=>{if(!currentApplication)return;if(!hideApplicationEditor())return;document.getElementById("reminderForm").classList.toggle("hidden")};
+    document.getElementById("reminderForm").insertAdjacentHTML("beforeend",'<p class="full"><button class="button secondary" id="cancelReminder" type="button">Abbrechen</button></p>');
+    document.getElementById("cancelReminder").onclick=()=>{document.getElementById("reminderAt").value=currentApplication?.next_action_at?toLocalInput(currentApplication.next_action_at):"";document.getElementById("reminderText").value=currentApplication?.next_action||"";hideReminderEditor()};
+    document.getElementById("applicationCreateHost").after(document.getElementById("reminderForm"));
     load();
     const trashIcon='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13M10 10v7M14 10v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const convertDeleteButtons=()=>document.querySelectorAll('button.delete-event,button.delete-action').forEach(button=>{if(button.classList.contains('icon-delete-button'))return;button.classList.add('icon-delete-button');button.setAttribute('aria-label','Löschen');button.title='Löschen';button.innerHTML=trashIcon});

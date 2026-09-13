@@ -248,7 +248,7 @@ async def update_application(application_id, payload: ApplicationUpdate) -> dict
             raise ApplicationError(
                 "Application not found.", code="application_not_found", status_code=404
             )
-        if payload.event_type in {"created", "status_change"} and payload.status is not None:
+        if payload.status is not None:
             _apply_status(
                 application,
                 status=payload.status,

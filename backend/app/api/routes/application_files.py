@@ -42,8 +42,8 @@ async def application_files(application_id: UUID) -> list[dict]:
 
 @router.get("/{application_id}/files/{file_id}/content")
 async def application_file_content(application_id: UUID, file_id: UUID) -> FileResponse:
-    path, filename = await get_application_file(application_id, file_id)
-    return FileResponse(path, media_type="application/pdf", filename=filename)
+    path, filename, mime_type = await get_application_file(application_id, file_id)
+    return FileResponse(path, media_type=mime_type, filename=filename)
 
 
 @router.delete("/{application_id}/files/{file_id}", status_code=204)

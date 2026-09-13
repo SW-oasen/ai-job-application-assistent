@@ -60,6 +60,24 @@ def test_update_application_validates_status(client) -> None:
     assert response.json()["error"]["code"] == "validation_error"
 
 
+def test_update_application_accepts_reminder(client, monkeypatch) -> None:
+    application_id = uuid4()
+
+    async def fake_update(received_application_id, payload):
+        assert received_application_id == application_id
+        assert payload.next_action == "Nachfassen"
+        assert payload.next_action_at is not None
+        return {"application": {"id": str(application_id)}}
+
+    monkeypatch.setattr("app.api.routes.applications.update_application", fake_update)
+    response = client.patch(
+        f"/applications/{application_id}",
+        json={"next_action": "Nachfassen", "next_action_at": "2026-09-20T09:00:00Z"},
+    )
+
+    assert response.status_code == 200
+
+
 def test_application_event_validates_channel(client) -> None:
     response = client.post(
         f"/applications/{uuid4()}/events",

@@ -34,6 +34,28 @@ def test_upload_application_pdf_uses_service(client, monkeypatch) -> None:
     assert response.json()["id"] == str(file_id)
 
 
+def test_upload_application_markdown_file_uses_service(client, monkeypatch) -> None:
+    application_id, file_id = uuid4(), uuid4()
+
+    async def fake_store(received_application_id, **values):
+        assert received_application_id == application_id
+        assert values["filename"] == "Anschreiben.md"
+        assert values["content_type"] == "text/markdown"
+        return {"id": str(file_id), "application_id": str(application_id)}
+
+    monkeypatch.setattr(
+        "app.api.routes.application_files.store_application_file",
+        fake_store,
+    )
+    response = client.post(
+        f"/applications/{application_id}/files",
+        data={"document_type": "cover_letter"},
+        files={"file": ("Anschreiben.md", b"# Anschreiben", "text/markdown")},
+    )
+
+    assert response.status_code == 201
+
+
 def test_upload_rejects_unknown_document_type(client) -> None:
     response = client.post(
         f"/applications/{uuid4()}/files",

@@ -12,7 +12,11 @@ from app.core.errors import ApplicationError
 from app.database.models import Application, ApplicationFile
 from app.database.session import get_session_factory
 
-PDF_CONTENT_TYPES = {"application/pdf", "application/octet-stream"}
+ALLOWED_APPLICATION_FILE_TYPES = {
+    ".pdf": {"application/pdf", "application/octet-stream"},
+    ".txt": {"text/plain", "application/octet-stream"},
+    ".md": {"text/markdown", "text/plain", "application/octet-stream"},
+}
 
 
 def _session_factory():
@@ -80,13 +84,15 @@ async def store_application_file(
 ) -> dict:
     settings = get_settings()
     original_filename = _safe_original_filename(filename)
-    if content_type not in PDF_CONTENT_TYPES or not original_filename.lower().endswith(".pdf"):
+    suffix = Path(original_filename).suffix.lower()
+    normalized_content_type = (content_type or "").lower()
+    if normalized_content_type not in ALLOWED_APPLICATION_FILE_TYPES.get(suffix, set()):
         raise ApplicationError(
-            "Only PDF application documents are supported.",
+            "Only PDF, TXT, and Markdown application documents are supported.",
             code="unsupported_application_file",
             status_code=415,
         )
-    if not content or not content.startswith(b"%PDF-"):
+    if suffix == ".pdf" and (not content or not content.startswith(b"%PDF-")):
         raise ApplicationError(
             "The uploaded file is not a valid PDF.",
             code="invalid_application_pdf",
@@ -100,7 +106,7 @@ async def store_application_file(
         )
 
     file_id = uuid.uuid4()
-    storage_key = f"{application_id}/{file_id}.pdf"
+    storage_key = f"{application_id}/{file_id}{suffix}"
     target = storage_path(storage_key)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -139,7 +145,7 @@ async def store_application_file(
                 document_type=document_type,
                 storage_key=storage_key,
                 original_filename=original_filename,
-                mime_type="application/pdf",
+                mime_type=normalized_content_type,
                 file_size=len(content),
                 sha256=hashlib.sha256(content).hexdigest(),
                 submitted_at=submitted_at,
@@ -173,7 +179,7 @@ async def list_application_files(application_id) -> list[dict]:
         return [_file_dict(item) for item in items]
 
 
-async def get_application_file(application_id, file_id) -> tuple[Path, str]:
+async def get_application_file(application_id, file_id) -> tuple[Path, str, str]:
     async with _session_factory()() as session:
         item = await session.get(ApplicationFile, file_id)
         if item is None or item.application_id != application_id:
@@ -189,7 +195,7 @@ async def get_application_file(application_id, file_id) -> tuple[Path, str]:
                 code="application_file_missing",
                 status_code=410,
             )
-        return path, item.original_filename
+        return path, item.original_filename, item.mime_type
 
 
 async def delete_application_file(application_id, file_id) -> None:

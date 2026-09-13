@@ -97,6 +97,8 @@ render=function(){renderStats();const terms=normalized($("search").value).trim()
   const actionMatches = () => {
     const now = Date.now();
     return {
+      reminder_due: dashboardApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time < now; }),
+      reminder_upcoming: dashboardApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time >= now; }),
       interview_due: dashboardApps.filter(app => { const appointment = app.upcoming_interview_at || app.next_action_at, time = new Date(appointment).getTime(); return app.status === "interview" && appointment && time >= now && time < now + 3 * 24 * 60 * 60 * 1000; }),
       applied_overdue: dashboardApps.filter(app => app.status === "applied" && app.applied_at && new Date(app.applied_at).getTime() < daysAgo(14)),
       followed_up_overdue: dashboardApps.filter(app => app.status === "followed_up" && app.status_changed_at && new Date(app.status_changed_at).getTime() < daysAgo(21))
@@ -107,10 +109,12 @@ render=function(){renderStats();const terms=normalized($("search").value).trim()
     const host = $("actionRecommendations");
     if (!host) return;
     const matches = actionMatches();
+    const reminders = [...matches.reminder_due, ...matches.reminder_upcoming].sort((left,right) => new Date(left.next_action_at) - new Date(right.next_action_at)).map(app => `<div class="action-recommendation ${new Date(app.next_action_at).getTime()<Date.now()?"overdue":""}"><a href="/jobs/${encodeURIComponent(app.job_id)}">${esc(app.next_action)}</a><span>${esc(app.job.title)} · ${esc(app.job.company || "Firma unbekannt")} · ${esc(dateTime(app.next_action_at))}</span><button type="button" data-complete-reminder="${esc(app.id)}">Erledigt</button></div>`).join("");
     const interview = matches.interview_due.map(app => { const appointment = app.upcoming_interview_at || app.next_action_at; return `<div class="action-recommendation"><button type="button" data-action-filter="interview_due">Anstehendes Gespräch</button><span>${esc(app.job.title)} · ${esc(app.job.company || "Firma unbekannt")} · ${esc(dateTime(appointment))}</span></div>`; }).join("");
     const applied = matches.applied_overdue.length ? `<div class="action-recommendation"><button type="button" data-action-filter="applied_overdue">Beworben seit mehr als 14 Tagen</button><span>${matches.applied_overdue.length} ${matches.applied_overdue.length === 1 ? "Stelle" : "Stellen"} · ggf. nachfragen</span></div>` : "";
     const followedUp = matches.followed_up_overdue.length ? `<div class="action-recommendation"><button type="button" data-action-filter="followed_up_overdue">Nachgefragt seit mehr als 21 Tagen</button><span>${matches.followed_up_overdue.length} ${matches.followed_up_overdue.length === 1 ? "Stelle" : "Stellen"}</span></div>` : "";
-    host.innerHTML = interview + applied + followedUp || '<p class="empty">Aktuell keine Aktion erforderlich.</p>';
+    host.innerHTML = reminders + interview + applied + followedUp || '<p class="empty">Aktuell keine Aktion erforderlich.</p>';
+    host.querySelectorAll("[data-complete-reminder]").forEach(button => button.onclick = async () => { button.disabled=true; try { await fetch(`/applications/${encodeURIComponent(button.dataset.completeReminder)}`, {method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({next_action:null,next_action_at:null})}); await loadDashboard(); } catch (error) { button.disabled=false; } });
     host.querySelectorAll("[data-action-filter]").forEach(button => { button.classList.toggle("active", button.dataset.actionFilter === actionFilter); button.onclick = () => { actionFilter = actionFilter === button.dataset.actionFilter ? "" : button.dataset.actionFilter; selectedStatuses.clear(); document.querySelectorAll("#statusFilters button").forEach(item => item.classList.remove("active")); render(); }; });
   };
   const applyActionFilter = () => {
@@ -126,7 +130,7 @@ render=function(){renderStats();const terms=normalized($("search").value).trim()
   render = () => { baseRender(); renderRecommendations(); applyActionFilter(); };
   document.querySelectorAll("#statusFilters button").forEach(button => button.addEventListener("click", () => { actionFilter = ""; }));
   const style = document.createElement("style");
-  style.textContent = '.action-recommendations{display:grid;gap:8px}.action-recommendation{display:flex;align-items:center;gap:8px;min-width:0}.action-recommendation button{flex:0 0 auto;padding:7px 9px;border:1px solid var(--line);border-radius:999px;background:#fff;color:#34445b;font:650 12px/1.2 inherit;cursor:pointer}.action-recommendation button:hover,.action-recommendation button.active{border-color:#91b4f5;background:#edf3ff;color:#0f3d98}.action-recommendation span{min-width:0;color:var(--muted);font-size:12px}';
+  style.textContent = '.action-recommendations{display:grid;gap:8px}.action-recommendation{display:flex;align-items:center;gap:8px;min-width:0}.action-recommendation a{color:#34445b;font-weight:700;font-size:12px}.action-recommendation button{flex:0 0 auto;padding:7px 9px;border:1px solid var(--line);border-radius:999px;background:#fff;color:#34445b;font:650 12px/1.2 inherit;cursor:pointer}.action-recommendation button:hover,.action-recommendation button.active{border-color:#91b4f5;background:#edf3ff;color:#0f3d98}.action-recommendation.overdue a{color:#b42318}.action-recommendation span{min-width:0;color:var(--muted);font-size:12px}';
   document.head.append(style);
 })();
 </script>
