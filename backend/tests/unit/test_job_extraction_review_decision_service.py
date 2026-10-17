@@ -82,6 +82,32 @@ def test_correct_keeps_source_backed_requirements_omitted_by_reviewer() -> None:
     assert [item["requirement"] for item in result.requirements] == ["Python", "SQL"]
 
 
+def test_correct_keeps_source_backed_activities_omitted_by_reviewer() -> None:
+    source = _source_extraction()
+    source["activities"].append({"activity": "Architekturen dokumentieren"})
+
+    result = apply_job_extraction_review(
+        metadata=source["metadata"],
+        activities=source["activities"],
+        requirements=source["requirements"],
+        review_result=ReviewResult(
+            review_type="job_extraction",
+            status="corrected",
+            decision="correct",
+            corrected_result={
+                "metadata": source["metadata"],
+                "activities": [{"activity": "Datenpipelines entwickeln"}],
+                "requirements": source["requirements"],
+            },
+        ),
+    )
+
+    assert [item["activity"] for item in result.activities] == [
+        "Datenpipelines entwickeln",
+        "Architekturen dokumentieren",
+    ]
+
+
 def test_correct_keeps_source_backed_contract_term_omitted_by_reviewer() -> None:
     source = _source_extraction()
     source["metadata"]["contract_term"] = "Temporary (1 Year)"

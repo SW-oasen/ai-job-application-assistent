@@ -16,11 +16,13 @@ JOB_CONTENT_MARKERS = (
     "was du mitbringst",
     "was wir bieten",
     "responsibilities",
+    "tasks",
     "requirements",
     "qualifications",
     "your profile",
     "what you bring",
     "what we offer",
+    "benefits",
 )
 BLOCK_PAGE_TITLES = {
     "access denied",

@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -55,6 +56,11 @@ async def run_async_migrations() -> None:
 
 
 def run_migrations_online() -> None:
+    # psycopg's async implementation is incompatible with Windows'
+    # ProactorEventLoop. The application normally runs on Linux containers,
+    # while Alembic is also invoked directly from Windows during development.
+    if os.name == "nt":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(run_async_migrations())
 
 

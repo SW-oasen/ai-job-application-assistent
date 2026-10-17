@@ -96,12 +96,15 @@ render=function(){renderStats();const terms=normalized($("search").value).trim()
   const daysAgo = days => Date.now() - days * 24 * 60 * 60 * 1000;
   const actionMatches = () => {
     const now = Date.now();
+    // Archived jobs remain available in the archive, but must not trigger dashboard actions.
+    const archivedJobIds = new Set(dashboardJobs.filter(job => job.archived_at).map(job => job.id));
+    const activeApps = dashboardApps.filter(app => !archivedJobIds.has(app.job_id));
     return {
-      reminder_due: dashboardApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time < now; }),
-      reminder_upcoming: dashboardApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time >= now; }),
-      interview_due: dashboardApps.filter(app => { const appointment = app.upcoming_interview_at || app.next_action_at, time = new Date(appointment).getTime(); return app.status === "interview" && appointment && time >= now && time < now + 3 * 24 * 60 * 60 * 1000; }),
-      applied_overdue: dashboardApps.filter(app => app.status === "applied" && app.applied_at && new Date(app.applied_at).getTime() < daysAgo(14)),
-      followed_up_overdue: dashboardApps.filter(app => app.status === "followed_up" && app.status_changed_at && new Date(app.status_changed_at).getTime() < daysAgo(21))
+      reminder_due: activeApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time < now; }),
+      reminder_upcoming: activeApps.filter(app => { const time = new Date(app.next_action_at).getTime(); return app.next_action && app.next_action_at && time >= now; }),
+      interview_due: activeApps.filter(app => { const appointment = app.upcoming_interview_at || app.next_action_at, time = new Date(appointment).getTime(); return app.status === "interview" && appointment && time >= now && time < now + 3 * 24 * 60 * 60 * 1000; }),
+      applied_overdue: activeApps.filter(app => app.status === "applied" && app.applied_at && new Date(app.applied_at).getTime() < daysAgo(14)),
+      followed_up_overdue: activeApps.filter(app => app.status === "followed_up" && app.status_changed_at && new Date(app.status_changed_at).getTime() < daysAgo(21))
     };
   };
   const dateTime = value => new Intl.DateTimeFormat("de-DE", {dateStyle:"medium", timeStyle:"short"}).format(new Date(value));

@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -39,13 +41,17 @@ async def review_job_extraction_with_retry(
 ) -> JobExtractionReviewOutcome:
     if max_retries not in {0, 1}:
         raise ValueError("max_retries must be 0 or 1.")
-    initial_review = _normalize_review_decision(
+    initial_review = _guard_contract_term_correction(
+        _normalize_review_decision(
         await _review_candidate(
             content=content,
             candidate=candidate,
             review_service=review_service,
         ),
         candidate,
+        ),
+        candidate,
+        content,
     )
     if initial_review.decision != "retry":
         return JobExtractionReviewOutcome(
@@ -79,7 +85,8 @@ async def review_job_extraction_with_retry(
             extraction=_apply(candidate, manual_review),
             review_results=(initial_review, manual_review),
         )
-    retried_review = _normalize_review_decision(
+    retried_review = _guard_contract_term_correction(
+        _normalize_review_decision(
         await _review_candidate(
             content=content,
             candidate=retried_candidate,
@@ -88,6 +95,9 @@ async def review_job_extraction_with_retry(
             retry_instructions=initial_review.retry_instructions,
         ),
         retried_candidate,
+        ),
+        retried_candidate,
+        content,
     )
     if retried_review.decision == "retry":
         retried_review = _manual_review_result(
@@ -144,6 +154,60 @@ def _normalize_review_decision(
     """Make the review decision consistent with its executable result."""
     review_result = _promote_accept_with_correction(review_result, candidate)
     return _retry_if_correction_is_not_applicable(review_result)
+
+
+def _guard_contract_term_correction(
+    review_result: ReviewResult,
+    candidate: JobExtractionCandidate,
+    source_text: str,
+) -> ReviewResult:
+    """Reject reviewer-added contract terms that cannot be found in the source."""
+    if review_result.decision != "correct":
+        return review_result
+    corrected_metadata = review_result.corrected_result.get("metadata")
+    if not isinstance(corrected_metadata, dict):
+        return review_result
+    original = candidate.metadata.get("contract_term")
+    corrected = corrected_metadata.get("contract_term")
+    if not isinstance(corrected, str) or not corrected.strip() or corrected == original:
+        return review_result
+    if _source_contains_exact_value(source_text, corrected):
+        return review_result
+
+    issues = list(review_result.issues)
+    issues.append(
+        ReviewIssue(
+            field="metadata.contract_term",
+            issue_type="hallucination",
+            severity="critical",
+            message=(
+                "The reviewer-added contract term is not present in the supplied "
+                "source text and was therefore rejected."
+            ),
+            evidence=corrected,
+        )
+    )
+    return review_result.model_copy(
+        update={
+            "status": "manual_review_required",
+            "decision": "manual_review",
+            "issues": issues,
+            "technical_error": (
+                "Die Reviewer-Korrektur der Befristung ist nicht wortgleich im "
+                "Quelltext belegt."
+            ),
+        }
+    )
+
+
+def _source_contains_exact_value(source_text: str, value: str) -> bool:
+    """Compare text robustly while allowing only formatting-level differences."""
+    def normalize(text: str) -> str:
+        text = unicodedata.normalize("NFKC", text).casefold()
+        text = re.sub(r"[‐‑‒–—−]", "-", text)
+        return re.sub(r"\s+", " ", text).strip()
+
+    return normalize(value) in normalize(source_text)
 
 
 def _promote_accept_with_correction(

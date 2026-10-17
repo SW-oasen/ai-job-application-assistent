@@ -80,7 +80,12 @@ def apply_job_extraction_review(
             )
         return ReviewedJobExtraction(
             metadata=_preserve_source_backed_contract_term(metadata, corrected_metadata),
-            activities=corrected_activities,
+            # Keep every parser-backed responsibility as well.  Just like a
+            # requirement, an activity can be omitted by a probabilistic
+            # review response even when it is plainly listed in the advert.
+            activities=_merge_source_backed_items(
+                activities, corrected_activities, "activity"
+            ),
             # A review may add or refine requirements, but it must not silently
             # discard parser output that is already directly grounded in the
             # source advert.  The review workflow is probabilistic; losing a
@@ -126,19 +131,25 @@ def _is_list_of_requirements(value: object) -> bool:
     )
 
 
-def _merge_source_backed_requirements(
-    original: list[dict[str, Any]], corrected: list[dict[str, Any]]
+def _merge_source_backed_items(
+    original: list[dict[str, Any]], corrected: list[dict[str, Any]], key: str
 ) -> list[dict[str, Any]]:
     """Keep corrections while making a review correction non-destructive."""
     merged: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in [*corrected, *original]:
-        requirement = item.get("requirement")
-        if not isinstance(requirement, str) or not requirement.strip():
+        text = item.get(key)
+        if not isinstance(text, str) or not text.strip():
             continue
-        key = " ".join(requirement.casefold().split())
-        if key in seen:
+        identity = " ".join(text.casefold().split())
+        if identity in seen:
             continue
-        seen.add(key)
+        seen.add(identity)
         merged.append(item)
     return merged
+
+
+def _merge_source_backed_requirements(
+    original: list[dict[str, Any]], corrected: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    return _merge_source_backed_items(original, corrected, "requirement")

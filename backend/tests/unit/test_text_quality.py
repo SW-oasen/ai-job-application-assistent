@@ -41,6 +41,20 @@ def test_allows_complete_job_with_login_text_in_page_chrome() -> None:
     assert result.warnings == ["possible_login_or_bot_protection"]
 
 
+def test_allows_join_job_with_recaptcha_footer_and_tasks_section() -> None:
+    result = assess_text_quality(
+        "Tasks: Build AI-powered product features. "
+        "Requirements: Python and LLM workflow experience. "
+        "This site is protected by reCAPTCHA. "
+        + ("Detailed job description. " * 30),
+        title="Applied AI Developer - Remote",
+        minimum_length=500,
+    )
+
+    assert result.sufficient is True
+    assert result.warnings == ["possible_login_or_bot_protection"]
+
+
 def test_rejects_long_bot_page_without_job_structure() -> None:
     result = assess_text_quality(
         "Verify you are human. " + ("Security validation in progress. " * 30),

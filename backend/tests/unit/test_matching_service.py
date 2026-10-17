@@ -113,6 +113,40 @@ def test_target_fit_rejects_temporary_contract_shorter_than_minimum() -> None:
     assert employment["score"] == 0.0
 
 
+def test_target_fit_marks_short_temporary_contract_as_critical_mismatch() -> None:
+    job = SimpleNamespace(
+        title="Data Engineer", location="Berlin", work_model="Hybrid",
+        employment_type="Vollzeit", contract_term="Temporary (1 Year)", normalized_content="",
+    )
+    profile = SimpleNamespace(
+        career_goal="", target_roles=[], target_industries=[], target_locations=[],
+        preferred_work_models=[], preferred_employment_types=["temporary"],
+        minimum_contract_duration_months=24, deal_breakers=[],
+    )
+
+    result = _evaluate_target_fit(job, None, profile)
+
+    assert result["critical_mismatches"] == [
+        "Befristung: 12 Monate statt mindestens 24 Monate"
+    ]
+
+
+def test_target_fit_marks_location_as_critical_only_when_profile_locations_and_models_mismatch() -> None:
+    job = SimpleNamespace(
+        title="Data Engineer", location="Munich", work_model="Onsite",
+        employment_type="Permanent", contract_term="permanent", normalized_content="",
+    )
+    profile = SimpleNamespace(
+        career_goal="", target_roles=[], target_industries=[], target_locations=["Berlin"],
+        preferred_work_models=["remote"], preferred_employment_types=["permanent"],
+        minimum_contract_duration_months=None, deal_breakers=[],
+    )
+
+    result = _evaluate_target_fit(job, None, profile)
+
+    assert result["critical_mismatches"] == ["Ort und Arbeitsmodell: Munich / onsite"]
+
+
 def test_target_fit_accepts_permanent_when_both_contract_preferences_are_selected() -> None:
     job = SimpleNamespace(
         title="Data Engineer", location="Berlin", work_model="Hybrid",
@@ -370,6 +404,32 @@ def test_seniority_requirement_without_skill_scope_remains_unknown() -> None:
     )
 
     assert result.match_level == "unknown"
+
+
+def test_scoped_seniority_does_not_use_general_employment_duration() -> None:
+    result = _evaluate(
+        "seniority-production-software",
+        "4+ years building and shipping production software independently.",
+        set(),
+        [
+            StoredEvidence(
+                evidence_id="general-role",
+                item=EvidenceInput(
+                    source_name="profile:experience:1",
+                    source_type="manual",
+                    source_content='{"start_date":"2019-01-01","end_date":"2025-01-01"}',
+                    label="General role",
+                    evidence_text="Professional work experience in business operations.",
+                    experience_context="professional",
+                    keywords=[],
+                ),
+            )
+        ],
+        category="experience",
+    )
+
+    assert result.match_level == "unknown"
+    assert "Allgemeine Berufserfahrung" in result.explanation
 
 
 def test_seniority_requirement_is_detected_in_english_legacy_text() -> None:

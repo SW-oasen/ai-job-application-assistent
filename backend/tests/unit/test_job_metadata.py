@@ -362,6 +362,34 @@ Apply Now
     assert extract_job_metadata(content)["company"] == "GROPYUS"
 
 
+def test_extracts_clean_iabg_header_before_navigation_chrome() -> None:
+    content = """
+(Junior) Data Analyst Waffensystemdaten (m/w/d)
+
+[English](/engage/jobexchange/changeLanguage.do)
+
+[![iabg-logo](/engage/common/logo.gif)](http://www.iabg.de)
+
+Die Zukunft.
+
+|  |  |  |  |  |  |  |  |
+
+| (Junior) Data Analyst Waffensystemdaten (m/w/d) |
+| --- |
+| Standort |
+| Ottobrunn bei München / Berlin |
+"""
+
+    metadata = extract_job_metadata(
+        content,
+        source_url="https://jobboerse.iabg.de/engage/jobexchange/showJobOfferDetail.do",
+    )
+
+    assert metadata["title"] == "(Junior) Data Analyst Waffensystemdaten (m/w/d)"
+    assert metadata["company"] == "IABG"
+    assert metadata["location"] == "Ottobrunn bei München / Berlin"
+
+
 def test_extracts_company_from_personio_role_section() -> None:
     content = """
 # Full Stack Developer (w/m/d)
@@ -385,3 +413,28 @@ agentische Workflows für Unternehmen.
 
     assert metadata["company"] == "DAYONE"
     assert metadata["source_portal"] == "Personio"
+
+
+def test_extracts_company_from_teamtailor_about_heading_before_response_notice() -> None:
+    metadata = extract_job_metadata(
+        """
+Product & Technology
+
+Berlin
+
+# Software Engineer (All Levels)
+
+Apply
+
+We usually respond within a week
+
+Berlin / Copenhagen / Gdansk / Madrid / Amsterdam or Porto
+
+## About Shine
+
+Shine is the financial copilot for entrepreneurs and small business owners.
+""",
+        source_url="https://careers.shine.co/jobs/7676823-software-engineer-all-levels",
+    )
+
+    assert metadata["company"] == "Shine"

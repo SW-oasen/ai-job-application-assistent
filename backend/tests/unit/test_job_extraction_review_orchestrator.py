@@ -134,6 +134,67 @@ async def test_accept_with_changed_complete_result_is_applied_as_correction() ->
 
 
 @pytest.mark.asyncio
+async def test_reviewer_added_contract_term_without_source_evidence_requires_manual_review(
+) -> None:
+    candidate = _candidate()
+    candidate.metadata["contract_term"] = None
+    service = FakeReviewService(
+        [
+            ReviewResult(
+                review_type="job_extraction",
+                status="corrected",
+                decision="correct",
+                corrected_result={
+                    "metadata": {**candidate.metadata, "contract_term": "fixed-term for 12 months"},
+                    "activities": candidate.activities,
+                    "requirements": candidate.requirements,
+                },
+            )
+        ]
+    )
+
+    outcome = await review_job_extraction_with_retry(
+        content="Die Stelle ist in Teilzeit zu besetzen.",
+        candidate=candidate,
+        review_service=service,
+    )
+
+    assert outcome.extraction.metadata["contract_term"] is None
+    assert outcome.extraction.requires_manual_review is True
+    assert outcome.review_results[0].issues[-1].issue_type == "hallucination"
+
+
+@pytest.mark.asyncio
+async def test_reviewer_contract_term_with_exact_source_evidence_is_accepted() -> None:
+    candidate = _candidate()
+    candidate.metadata["contract_term"] = None
+    term = "Temporary (1 Year)"
+    service = FakeReviewService(
+        [
+            ReviewResult(
+                review_type="job_extraction",
+                status="corrected",
+                decision="correct",
+                corrected_result={
+                    "metadata": {**candidate.metadata, "contract_term": term},
+                    "activities": candidate.activities,
+                    "requirements": candidate.requirements,
+                },
+            )
+        ]
+    )
+
+    outcome = await review_job_extraction_with_retry(
+        content="Scope of the role: temporary (1 year).",
+        candidate=candidate,
+        review_service=service,
+    )
+
+    assert outcome.extraction.metadata["contract_term"] == term
+    assert outcome.extraction.requires_manual_review is False
+
+
+@pytest.mark.asyncio
 async def test_second_retry_requires_manual_review() -> None:
     service = FakeReviewService(
         [

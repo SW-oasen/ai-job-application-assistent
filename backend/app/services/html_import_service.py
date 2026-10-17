@@ -17,6 +17,7 @@ from app.parsers.job_seniority import (
 )
 from app.parsers.text_quality import assess_text_quality
 from app.schemas.imports import HtmlImportResponse
+from app.services.greenhouse_job_service import resolve_embedded_greenhouse_job
 from app.services.hybrid_job_extraction import extract_job_structure_hybrid
 from app.services.job_extraction_review_integration import (
     review_job_extraction_if_configured,
@@ -68,6 +69,14 @@ async def import_html_content(
     retrieval_method: str = "native_html",
 ) -> HtmlImportResponse:
     settings = get_settings()
+    greenhouse_document = await resolve_embedded_greenhouse_job(
+        source_url=source_url,
+        raw_html=html,
+        timeout_seconds=settings.url_import_timeout_seconds,
+    )
+    greenhouse_resolved = greenhouse_document is not None
+    if greenhouse_document:
+        html = greenhouse_document
     encoded = html.encode("utf-8")
     if len(encoded) > settings.html_import_max_bytes:
         raise ApplicationError(
@@ -92,7 +101,8 @@ async def import_html_content(
         title=document.title,
         minimum_length=settings.url_import_min_text_length,
     )
-    warnings = list(quality.warnings)
+    warnings = ["greenhouse_embedded_job_resolved"] if greenhouse_resolved else []
+    warnings.extend(quality.warnings)
     if document.related_jobs_removed and not quality.sufficient:
         warnings.append("job_description_not_found")
     response = HtmlImportResponse(

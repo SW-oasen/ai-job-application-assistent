@@ -260,11 +260,14 @@ class ApplicationFile(Base):
         ForeignKey("applications.id", ondelete="CASCADE")
     )
     document_type: Mapped[str] = mapped_column(String(50))
-    storage_key: Mapped[str] = mapped_column(String(500), unique=True)
-    original_filename: Mapped[str] = mapped_column(String(500))
-    mime_type: Mapped[str] = mapped_column(String(100))
-    file_size: Mapped[int] = mapped_column(Integer)
-    sha256: Mapped[str] = mapped_column(String(64))
+    resume_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("resume_templates.id", ondelete="RESTRICT"), index=True
+    )
+    storage_key: Mapped[str | None] = mapped_column(String(500), unique=True)
+    original_filename: Mapped[str | None] = mapped_column(String(500))
+    mime_type: Mapped[str | None] = mapped_column(String(100))
+    file_size: Mapped[int | None] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -272,6 +275,32 @@ class ApplicationFile(Base):
     )
 
     application: Mapped[Application] = relationship(back_populates="files")
+    resume_template: Mapped["ResumeTemplate | None"] = relationship(back_populates="application_files")
+
+
+class ResumeTemplate(Base):
+    """Reusable, immutable CV file version for one profile, role and language."""
+
+    __tablename__ = "resume_templates"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "target_role", "language", "version", name="uq_resume_template_version"),
+        Index("ix_resume_templates_profile_current", "profile_id", "is_current"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    target_role: Mapped[str] = mapped_column(String(500))
+    language: Mapped[str] = mapped_column(String(5))
+    version: Mapped[int] = mapped_column(Integer)
+    is_current: Mapped[bool] = mapped_column(default=True, nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(500), unique=True)
+    original_filename: Mapped[str] = mapped_column(String(500))
+    mime_type: Mapped[str] = mapped_column(String(100))
+    file_size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    application_files: Mapped[list["ApplicationFile"]] = relationship(back_populates="resume_template")
 
 
 class RequirementMatch(Base):

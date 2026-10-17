@@ -6,10 +6,11 @@ from datetime import datetime
 from pathlib import Path, PurePath
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.errors import ApplicationError
-from app.database.models import Application, ApplicationFile
+from app.database.models import Application, ApplicationFile, ResumeTemplate
 from app.database.session import get_session_factory
 
 ALLOWED_APPLICATION_FILE_TYPES = {
@@ -64,10 +65,13 @@ def _file_dict(item: ApplicationFile) -> dict:
         "id": str(item.id),
         "application_id": str(item.application_id),
         "document_type": item.document_type,
-        "original_filename": item.original_filename,
-        "mime_type": item.mime_type,
-        "file_size": item.file_size,
-        "sha256": item.sha256,
+        "original_filename": item.resume_template.original_filename if item.resume_template else item.original_filename,
+        "mime_type": item.resume_template.mime_type if item.resume_template else item.mime_type,
+        "file_size": item.resume_template.file_size if item.resume_template else item.file_size,
+        "sha256": item.resume_template.sha256 if item.resume_template else item.sha256,
+        "resume_template_id": str(item.resume_template_id) if item.resume_template_id else None,
+        "target_role": item.resume_template.target_role if item.resume_template else None,
+        "language": item.resume_template.language if item.resume_template else None,
         "submitted_at": item.submitted_at,
         "created_at": item.created_at,
     }
@@ -171,7 +175,7 @@ async def list_application_files(application_id) -> list[dict]:
             )
         items = (
             await session.scalars(
-                select(ApplicationFile)
+                select(ApplicationFile).options(selectinload(ApplicationFile.resume_template))
                 .where(ApplicationFile.application_id == application_id)
                 .order_by(ApplicationFile.created_at.desc())
             )
@@ -188,14 +192,31 @@ async def get_application_file(application_id, file_id) -> tuple[Path, str, str]
                 code="application_file_not_found",
                 status_code=404,
             )
-        path = storage_path(item.storage_key)
+        if item.resume_template_id:
+            template = item.resume_template
+            if template is None:
+                template = await session.get(ResumeTemplate, item.resume_template_id)
+            path, filename, mime_type = storage_path(template.storage_key), template.original_filename, template.mime_type
+        else:
+            path, filename, mime_type = storage_path(item.storage_key), item.original_filename, item.mime_type
         if not path.is_file():
             raise ApplicationError(
                 "The stored application file is missing.",
                 code="application_file_missing",
                 status_code=410,
             )
-        return path, item.original_filename, item.mime_type
+        return path, filename, mime_type
+
+
+async def attach_resume_template(application_id, template_id) -> dict:
+    async with _session_factory()() as session:
+        application = await session.get(Application, application_id)
+        template = await session.get(ResumeTemplate, template_id)
+        if application is None or template is None or application.profile_id != template.profile_id:
+            raise ApplicationError("Resume template not found for this application.", code="resume_template_not_found", status_code=404)
+        item = ApplicationFile(application_id=application_id, document_type="resume", resume_template_id=template_id)
+        session.add(item); await session.commit(); await session.refresh(item, ["resume_template"])
+        return _file_dict(item)
 
 
 async def delete_application_file(application_id, file_id) -> None:
@@ -210,4 +231,5 @@ async def delete_application_file(application_id, file_id) -> None:
         storage_key = item.storage_key
         await session.delete(item)
         await session.commit()
-    remove_stored_files([storage_key])
+    if storage_key:
+        remove_stored_files([storage_key])

@@ -3,6 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Response, UploadFile
+from pydantic import BaseModel
 from fastapi.responses import FileResponse
 
 from app.core.config import get_settings
@@ -12,9 +13,17 @@ from app.services.application_file_service import (
     get_application_file,
     list_application_files,
     store_application_file,
+    attach_resume_template,
 )
 
 router = APIRouter(prefix="/applications", tags=["application-files"])
+
+class ResumeTemplateSelection(BaseModel):
+    resume_template_id: UUID
+
+@router.post("/{application_id}/resume-template", status_code=201)
+async def select_resume_template(application_id: UUID, body: ResumeTemplateSelection) -> dict:
+    return await attach_resume_template(application_id, body.resume_template_id)
 
 
 @router.post("/{application_id}/files", status_code=201)

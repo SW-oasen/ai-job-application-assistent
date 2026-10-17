@@ -10,8 +10,10 @@ ACTIVITY_HEADINGS = re.compile(
     r"\b(activities?|tasks?|"
     r"aufgaben|tätigkeiten|verantwortung|verantwortlichkeiten|mission|"
     r"(?:deine|ihre) rolle|rolle|ihr aufgabengebiet|das erwartet dich|"
+    r"präge die welt von morgen|"
     r"wie sie etwas bewirken können|"
     r"responsibilities|your role|what you(?:'|’)ll do|what you(?:'|’)ll be doing|"
+    r"things you will work on|what you will work on|"
     r"the role|you(?:'|’)ll build|in this (?:position|role)|key responsibilities|day[- ]to[- ]day|what you need to make a difference"
     r")\b",
     re.IGNORECASE,
@@ -33,7 +35,7 @@ INLINE_REQUIREMENT_CONTEXT = re.compile(
 REQUIREMENT_HEADINGS = re.compile(
     r"\b("
     r"anforderungen|qualifikation(?:en)?|kompetenz\w*|profil|du bietest|das bringst du(?:\s+.{0,80})?\s+mit|"
-    r"das zeichnet dich aus|ihr profil|was sie mitbringen|"
+    r"das zeichnet dich aus|du machst den unterschied|ihr profil|was sie mitbringen|"
     r"requirements|qualifications|what you bring|your profile|"
     r"skills?\s*[+&]\s*education|skills?|education|"
     r"what we(?:'|’)re looking for|what you need to be successful|about you|who you are|"
@@ -62,11 +64,11 @@ BENEFIT_HEADINGS = re.compile(
     re.IGNORECASE,
 )
 OPTIONAL_MARKERS = re.compile(
-    r"\b(von vorteil|wünschenswert|idealerweise|nice to have|preferred|plus|highly valuable)\b",
+    r"\b(von vorteil|wünschenswert|idealerweise|nice to have|preferred|plus|highly valuable|optional)\b",
     re.IGNORECASE,
 )
 OPTIONAL_ITEM_PREFIX = re.compile(
-    r"^\s*(?:von vorteil|wÃ¼nschenswert|idealerweise|nice to have|preferred|plus)\b",
+    r"^\s*(?:\(?optional\)?|von vorteil|wÃ¼nschenswert|idealerweise|nice to have|preferred|plus)\b",
     re.IGNORECASE,
 )
 MUST_MARKERS = re.compile(
@@ -346,6 +348,14 @@ def extract_job_structure(content: str) -> ExtractedJobStructure:
         if not item_match:
             continue
         text = _clean_item(item_match.group(1))
+        # HTML list structures frequently represent a subheading as a list item
+        # (``- **Nice to have**``).  It changes the priority of the following
+        # items; it is never itself a candidate qualification.
+        label = _clean_heading(text)
+        if section == "requirement" and NESTED_SECTION_LABEL.match(label):
+            heading = label
+            blank_line_after_list = False
+            continue
         if (
             section == "activity"
             and blank_line_after_list

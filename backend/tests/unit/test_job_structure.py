@@ -81,6 +81,19 @@ def test_extracts_optional_requirements_after_du_bietest_heading() -> None:
     ]
 
 
+def test_does_not_extract_list_item_nice_to_have_label_as_requirement() -> None:
+    result = extract_job_structure("""
+## Requirements
+- Python
+- **Nice to have**
+
+  - React/TypeScript
+""")
+
+    assert [item["requirement"] for item in result.requirements] == ["Python", "React/TypeScript"]
+    assert [item["priority"] for item in result.requirements] == ["should", "nice_to_have"]
+
+
 def test_extracts_benefits_separately() -> None:
     result = extract_job_structure(
         """
@@ -143,6 +156,41 @@ def test_keeps_seniority_range_complete() -> None:
     assert result.requirements[0]["requirement"] == "Mindestens 2 Jahre Berufserfahrung"
     assert result.requirements[0]["normalized_value"] == "min_years:2"
     assert len(result.requirements) == 1
+
+
+def test_extracts_bcg_platinion_world_of_tomorrow_sections() -> None:
+    result = extract_job_structure(
+        "**Präge die Welt von morgen**\n"
+        "- Du konzipierst AI-getriebene Zielarchitekturen\n"
+        "- Du entwickelst Toolchains für Coding Agents\n"
+        "- Du entwickelst moderne Software-Delivery-Ansätze\n"
+        "- Du übersetzt Business Intent in Spezifikationen\n"
+        "- Du konzipierst Governance-Mechanismen\n"
+        "- Du kommunizierst Architekturen und Ergebnisse\n"
+        "\n"
+        "**Du machst den Unterschied**\n"
+        "- Abgeschlossenes Studium der Informatik oder vergleichbar\n"
+        "- Hands-on Erfahrung mit AI Coding Agents\n"
+        "- Kenntnisse zu Agent Loop und MCP\n"
+        "- Idealerweise Erfahrung mit Langfuse oder LangChain\n"
+        "- Begeisterung für komplexe digitale Herausforderungen\n"
+        "- Flexibilität und Reisebereitschaft\n"
+        "- Deutsch und Englisch sicher verstehen und vermitteln\n"
+    )
+
+    assert len(result.activities) == 6
+    assert len(result.requirements) == 7
+    assert result.requirements[3]["priority"] == "nice_to_have"
+
+
+def test_repairs_bcg_mojibake_heading_before_classifying_it() -> None:
+    result = extract_job_structure(
+        "**Pr\u00c3\u00a4ge die Welt von morgen**\n- Entwickle AI-Systeme\n"
+        "**Du machst den Unterschied**\n- Erfahrung mit Python\n"
+    )
+
+    assert [item["activity"] for item in result.activities] == ["Entwickle AI-Systeme"]
+    assert [item["requirement"] for item in result.requirements] == ["Erfahrung mit Python"]
 
 
 def test_keeps_experience_requirement_with_its_skill_scope_together() -> None:
@@ -429,3 +477,32 @@ def test_keeps_bold_task_and_requirement_subsections() -> None:
         "must",
         "nice_to_have",
     ]
+
+
+def test_extracts_travelcircus_activity_and_profile_sections() -> None:
+    """Travelcircus labels its lists as work items and profile, not tasks/requirements."""
+    result = extract_job_structure(
+        "#### Things you will work on\n"
+        "* Build AI agents and automations: Design and deploy LLM-powered workflows.\n"
+        "* Own our data pipelines: Maintain Airflow DAGs and Dockerized Python services.\n"
+        "* Maintain and improve our DWH: Work across Trino, BigQuery and MongoDB.\n"
+        "\n"
+        "#### Your profile\n"
+        "* Solid Python and SQL; you've built something real with them.\n"
+        "* First hands-on experience with LLM APIs or agent frameworks.\n"
+        "* Familiarity with Git, Docker and the basics of CI/CD.\n"
+        "* (optional) Experience with Trino, BigQuery or MongoDB.\n"
+    )
+
+    assert [item["activity"] for item in result.activities] == [
+        "Build AI agents and automations: Design and deploy LLM-powered workflows",
+        "Own our data pipelines: Maintain Airflow DAGs and Dockerized Python services",
+        "Maintain and improve our DWH: Work across Trino, BigQuery and MongoDB",
+    ]
+    assert [item["requirement"] for item in result.requirements] == [
+        "Solid Python and SQL; you've built something real with them",
+        "First hands-on experience with LLM APIs or agent frameworks",
+        "Familiarity with Git, Docker and the basics of CI/CD",
+        "(optional) Experience with Trino, BigQuery or MongoDB",
+    ]
+    assert result.requirements[-1]["priority"] == "nice_to_have"

@@ -59,8 +59,13 @@ WORD_PATTERN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9+#.]{2,}")
 MIN_YEARS_PATTERN = re.compile(
     r"(?:min_years:|mindestens\s+|at\s+least\s+|minimum\s+)?"
     r"(\d+(?:[.,]\d+)?)\s*(?:\+|plus)?\s*"
-    r"(?:jahr(?:e|en)?|years?)\s*(?:of\s+)?"
-    r"(?:berufs?\s*|profession(?:al)?\s+)?(?:erfahrung|experience)",
+    r"(?:jahr(?:e|en)?|years?)"
+    # English ads commonly put the scope directly after the duration, e.g.
+    # "4+ years building and shipping production software".  The duration is
+    # still a seniority requirement even though the word "experience" is not
+    # repeated after "years".
+    r"(?:\s*(?:of\s+)?(?:berufs?\s*|profession(?:al)?\s+)?(?:erfahrung|experience)"
+    r"|\s+(?=(?:building|shipping|developing|designing|delivering|maintaining|operating|deploying)\b))",
     re.IGNORECASE,
 )
 STOPWORDS = {
@@ -137,6 +142,18 @@ def _minimum_years(requirement: str, normalized_value: str | None = None) -> flo
     return float(match.group(1).replace(",", "."))
 
 
+def _seniority_scope(requirement: str) -> set[str]:
+    """Return concrete experience anchors, excluding generic duration wording."""
+    remainder = MIN_YEARS_PATTERN.sub("", requirement, count=1)
+    remainder = re.sub(
+        r"^\s*(?:of\s+)?(?:professional\s+|berufs?\s*)?(?:experience|erfahrung)?\s*",
+        "",
+        remainder,
+        flags=re.IGNORECASE,
+    )
+    return _terms(remainder, [])
+
+
 def _skill_years(stored: StoredEvidence) -> float | None:
     try:
         data = json.loads(stored.item.source_content)
@@ -166,10 +183,11 @@ def _evaluate_seniority(
         if (years := _skill_years(stored)) is not None
         and stored.item.experience_context == "professional"
     ]
-    # Generic experience requirements are evaluated from the longest
-    # documented employment station. Skill-specific requirements stay bound
-    # to explicit skill evidence.
-    generic = not re.search(r"\b(?:mit|in|with|for)\b", requirement, re.IGNORECASE)
+    # Only a truly generic duration can be evaluated from the longest
+    # employment station.  A phrase such as "4+ years building production
+    # software" carries a material scope and must be explicitly evidenced.
+    scope_terms = _seniority_scope(requirement)
+    generic = not scope_terms
     if generic:
         station_years = []
         for stored in evidence:
@@ -193,6 +211,34 @@ def _evaluate_seniority(
                 recommended_action="",
                 confidence=0.95,
             )
+    if scope_terms:
+        scoped_evidence = [
+            stored
+            for stored in evidence
+            if stored.item.experience_context == "professional"
+            and scope_terms & _terms(stored.item.evidence_text, stored.item.keywords)
+        ]
+        if not scoped_evidence:
+            return RequirementMatchResponse(
+                requirement_id=requirement_id,
+                requirement=requirement,
+                match_level="unknown",
+                evidence=[],
+                explanation=(
+                    "Allgemeine Berufserfahrung ist dokumentiert, aber nicht die "
+                    "geforderte spezifische Erfahrung."
+                ),
+                recommended_action=(
+                    "Die konkrete Erfahrung separat belegen; allgemeine "
+                    "Stationsdauer nicht als Nachweis verwenden."
+                ),
+                confidence=0.8,
+            )
+        skill_evidence = [
+            (stored, years)
+            for stored, years in skill_evidence
+            if stored in scoped_evidence
+        ]
     if not skill_evidence:
         return RequirementMatchResponse(
             requirement_id=requirement_id,
@@ -1560,6 +1606,44 @@ def _employment_type_criterion(job: Job, profile: Profile) -> dict:
     }
 
 
+def _critical_target_mismatches(
+    job: Job, profile: Profile, criteria: list[dict]
+) -> list[str]:
+    """Return hard target conflicts that are explicitly configured in the profile."""
+    by_key = {item["key"]: item for item in criteria}
+    critical: list[str] = []
+    location = by_key.get("location", {})
+    work_model = by_key.get("work_model", {})
+    if location.get("status") == "mismatch" and work_model.get("status") == "mismatch":
+        critical.append(
+            "Ort und Arbeitsmodell: "
+            f"{location.get('actual') or 'nicht angegeben'} / "
+            f"{work_model.get('actual') or 'nicht angegeben'}"
+        )
+
+    preferences = set(profile.preferred_employment_types or [])
+    minimum_months = getattr(profile, "minimum_contract_duration_months", None)
+    contract_term = getattr(job, "contract_term", None)
+    actual = (
+        "temporary"
+        if contract_term
+        and re.search(r"\b(?:befristet|temporary|fixed[- ]term)\b", contract_term, re.IGNORECASE)
+        else _canonical_employment_type(job.employment_type)
+    )
+    months = _contract_duration_months(contract_term)
+    if (
+        actual == "temporary"
+        and "temporary" in preferences
+        and minimum_months is not None
+        and months is not None
+        and months < minimum_months
+    ):
+        critical.append(
+            f"Befristung: {months} Monate statt mindestens {minimum_months} Monate"
+        )
+    return critical
+
+
 def _profile_seniority_years(experiences: list[WorkExperience]) -> float:
     if not experiences:
         return 0.0
@@ -1701,6 +1785,7 @@ def _evaluate_target_fit(
             f"{item['role']} · Priorität {item.get('priority', 1)}"
             for item in role_preferences
         ]
+    critical_mismatches = _critical_target_mismatches(job, profile, criteria)
     source_text = " ".join(
         value
         for value in (
@@ -1769,6 +1854,7 @@ def _evaluate_target_fit(
         "level": level,
         "score": score,
         "criteria": criteria,
+        "critical_mismatches": critical_mismatches,
         "exclusions": exclusions,
         "summary": {
             "strong": "Die bekannten Stellenmerkmale passen gut zum Zielprofil.",

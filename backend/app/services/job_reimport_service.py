@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from app.core.config import get_settings
 from app.core.errors import ApplicationError
 from app.database.repositories.jobs import (
     get_stored_job_source,
@@ -13,6 +14,8 @@ from app.parsers.job_seniority import (
     extract_job_seniority,
 )
 from app.schemas.imports import JobReimportResponse, UrlImportRequest
+from app.services.greenhouse_job_service import resolve_embedded_greenhouse_job
+from app.services.personio_job_service import resolve_embedded_personio_job
 from app.services.hybrid_job_extraction import extract_job_structure_hybrid
 from app.services.job_extraction_review_integration import (
     review_job_extraction_if_configured,
@@ -67,9 +70,25 @@ async def reimport_job(job_id: UUID) -> JobReimportResponse:
     # that were imported before the profile existed.
     normalized_content = source.normalized_content
     if source.source_type == "html" and source.raw_content:
-        document = html_to_document(source.raw_content)
+        resolved_html = await resolve_embedded_greenhouse_job(
+            source_url=source.source_url,
+            raw_html=source.raw_content,
+            timeout_seconds=get_settings().url_import_timeout_seconds,
+        )
+        greenhouse_resolved = resolved_html is not None
+        if not resolved_html:
+            resolved_html = await resolve_embedded_personio_job(
+                raw_html=source.raw_content,
+                job_title=source.title,
+                timeout_seconds=get_settings().url_import_timeout_seconds,
+            )
+        raw_content = resolved_html or source.raw_content
+        document = html_to_document(raw_content)
         normalized_content = normalize_job_document(
-            document.markdown, title=document.title, source_url=source.source_url, raw_html=source.raw_content
+            document.markdown,
+            title=document.title,
+            source_url=source.source_url,
+            raw_html=raw_content,
         ).markdown
 
     structure = await extract_job_structure_hybrid(normalized_content)
@@ -97,13 +116,32 @@ async def reimport_job(job_id: UUID) -> JobReimportResponse:
         if not warning.startswith("semantic_metadata_")
         and not warning.startswith("job_extraction_llm_")
     ]
+    if (
+        source.source_type == "html"
+        and source.raw_content
+        and "greenhouse_embedded_job_resolved" not in warnings
+        and greenhouse_resolved
+    ):
+        warnings.append("greenhouse_embedded_job_resolved")
+    if (
+        source.source_type == "html"
+        and source.raw_content
+        and "personio_embedded_job_resolved" not in warnings
+        and resolved_html
+        and "jobs.personio.de" in source.raw_content
+    ):
+        warnings.append("personio_embedded_job_resolved")
     warnings.extend(warning for warning in extraction.warnings if warning not in warnings)
     persisted = await persist_imported_job(
         source_type=source.source_type,
         source_url=source.source_url,
         source_filename=source.source_filename,
         title=None,
-        raw_content=source.raw_content,
+        raw_content=(
+            raw_content
+            if source.source_type == "html" and source.raw_content
+            else source.raw_content
+        ),
         normalized_content=normalized_content,
         content_hash=source.content_hash,
         retrieval_method=source.retrieval_method,

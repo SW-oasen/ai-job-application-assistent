@@ -77,13 +77,13 @@ workflow:
             Dokumentiere dafür pro entfernten oder geänderten Eintrag ein issue mit Feld,
             Begründung und Textbeleg. Ohne mindestens ein konkretes issue ist ausschließlich
             decision=accept zulässig. Kürze Listen niemals aus Relevanzgründen.
-            Contract duration is mandatory metadata when the source advert states a
-            fixed term. Check English prose headings such as "Scope of the role",
-            including wording such as "Temporary (1 Year)", "fixed-term for 12
-            months", and "parental leave cover". Never replace a source-backed
-            contract_term with null or an empty value. If it is missing from the
-            extraction, issue a correction with the exact source-backed wording
-            and an issue containing the text evidence.
+            Contract duration is mandatory metadata only when the source advert
+            explicitly states a fixed term. Check all relevant source sections.
+            Never replace a source-backed contract_term with null or an empty
+            value. If it is missing from the extraction, issue a correction only
+            with the exact source-backed wording and an issue containing the text
+            evidence. If no exact wording is present in the supplied source, leave
+            contract_term null; never infer, translate, normalize, or complete it.
         - id: user
           role: user
           text: |

@@ -136,11 +136,16 @@ Dokumente gehören nicht in das Repository.
 3. Backend bauen und starten:
 
    ```powershell
-   docker compose up -d --build
+   cd D:\Projects\DataScience\Portfolio\ai-application-assistant\ai-application-assistant-ws
+   docker compose up -d --build application-assistant-backend
    ```
    oder
    ```powershell
    docker compose up -d --force-recreate application-assistant-backend
+   ```
+   oder (--build: neues Image bauen, --force-recreate: Contrainer mit dem neuen Image ersatzen, --d im Hintergrund starten) 
+   ```powershell
+   docker compose up -d --build --force-recreate application-assistant-backend
    ```
 
 4. Zustand prüfen:

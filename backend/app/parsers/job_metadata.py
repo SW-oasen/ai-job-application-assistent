@@ -444,6 +444,26 @@ def _company_from_brand_link(content: str) -> str | None:
     return label if label and len(label) <= 120 else None
 
 
+def _company_from_about_heading(content: str) -> str | None:
+    """Read the employer from career pages whose introduction is ``About <Company>``.
+
+    Teamtailor pages commonly place a response-time notice directly below the
+    job title, so that line must not win over the following employer heading.
+    """
+    match = re.search(r"(?im)^\s*#{2,3}\s+about\s+(.+?)\s*$", content)
+    if not match:
+        return None
+    company = _clean_line(match.group(1)).strip("*_ ")
+    if not company or len(company) > 120 or company.casefold() in {
+        "us",
+        "the company",
+        "the role",
+        "this role",
+    }:
+        return None
+    return company
+
+
 def _personio_company_from_role_section(
     content: str, source_url: str | None
 ) -> str | None:
@@ -491,6 +511,30 @@ def _instaffo_metadata(content: str) -> dict[str, str | None]:
     }
 
 
+def _iabg_metadata(content: str, source_url: str | None) -> dict[str, str | None]:
+    """Extract the stable IABG header before the portal's navigation chrome."""
+    if not source_url or not re.search(
+        r"https?://(?:[^/]+\.)?iabg\.de(?:/|$)", source_url, re.IGNORECASE
+    ):
+        return {"title": None, "company": None, "location": None}
+    title = next(
+        (
+            _clean_title(line)
+            for line in content.splitlines()
+            if _clean_title(line)
+            and not _clean_line(line).startswith(("[", "![", "|"))
+        ),
+        None,
+    )
+    location_match = re.search(
+        r"(?:^|\|)\s*Standort\s*\|(?:\s*\|\s*)*([^|\r\n]+)",
+        content,
+        re.IGNORECASE,
+    )
+    location = _clean_line(location_match.group(1)) if location_match else None
+    return {"title": title, "company": "IABG", "location": location}
+
+
 def _source_portal(
     *,
     source_filename: str | None,
@@ -522,6 +566,7 @@ def extract_job_metadata(
         if source_filename and "instaffo" in source_filename.casefold()
         else {}
     )
+    iabg = _iabg_metadata(content, source_url)
     compact = _compact_header_metadata(content)
     if re.search(
         r"\b(100\s*%\s*remote|fully remote|vollständig remote|"
@@ -538,12 +583,14 @@ def extract_job_metadata(
     profile_work_model = _inline_value(content, {"work model", "arbeitsmodell"})
     plain_title, plain_company = _plain_pdf_header(content)
     company = (
-        instaffo.get("company")
+        iabg["company"]
+        or instaffo.get("company")
         or _join_company(content, source_url)
         or _personio_company_from_role_section(content, source_url)
         or (
             first_metadata_match(content, COMPANY_PATTERNS)
             or _company_from_brand_link(content)
+            or _company_from_about_heading(content)
             or _company_below_main_title(content)
             or _section_value(content, {"informationen", "information", "company information"})
             or compact["company"]
@@ -561,7 +608,8 @@ def extract_job_metadata(
         "locations",
     }
     location = (
-        instaffo.get("location")
+        iabg["location"]
+        or instaffo.get("location")
         or _inline_value(
             content,
             location_headings,
@@ -622,7 +670,8 @@ def extract_job_metadata(
     contract_term = contract_term or _contract_term_from_role_scope(content)
     return {
         "title": _clean_title(
-            _main_heading(content)
+            iabg["title"]
+            or _main_heading(content)
             or _title_from_job_intro(content)
             or instaffo.get("title")
             or compact["title"]
